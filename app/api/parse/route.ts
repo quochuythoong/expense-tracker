@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateCredentials, clearFailures, isBlocked, recordFailure } from "@/lib/auth";
 import { parseNotificationText, parseAmountString } from "@/lib/parser";
+import { loadCategories } from "@/lib/userLists";
 
 export const dynamic = "force-dynamic";
 
@@ -10,8 +11,8 @@ export const dynamic = "force-dynamic";
  *   username, password   the shortcut owner's login
  *   bank    optional - set by the Apple Pay automation
  *   amount  optional - set by the Apple Pay automation
- * Returns the parsed fields and `quickUrl`, which opens the app with the
- * "choose a category" popup already filled in.
+ * Returns the parsed fields, `categories` (the user's category names, for the
+ * shortcut's menu) and `quickUrl`, which opens the app with the popup filled in.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -49,7 +50,15 @@ export async function POST(req: NextRequest) {
     if (parsed.date) quick.searchParams.set("d", parsed.date);
     if (parsed.time) quick.searchParams.set("t", parsed.time);
 
+    let categories: string[] = [];
+    try {
+      categories = (await loadCategories(userId)).map((c) => c.name);
+    } catch {
+      /* the shortcut can still fall back to quickUrl */
+    }
+
     return NextResponse.json({
+      categories,
       amount,
       bank: parsed.bank,
       note: parsed.note,

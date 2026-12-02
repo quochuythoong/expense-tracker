@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { getSupabase } from "@/lib/supabaseServer";
+import { resolveBank } from "@/lib/userLists";
 import { Category } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -21,22 +22,6 @@ async function categoryExists(userId: string, name: string): Promise<boolean> {
     .eq("name", name)
     .maybeSingle();
   return !!data;
-}
-
-/**
- * Make sure the bank is in the user's list so no transaction points at a bank
- * that does not exist (for example one the shortcut detected). Matching ignores
- * capital letters; returns the name as stored in the list.
- */
-async function resolveBank(userId: string, name: string): Promise<string> {
-  const supabase = getSupabase();
-  const { data } = await supabase.from("banks").select("id, name").eq("user_id", userId);
-  const rows = (data ?? []) as { id: string; name: string }[];
-  const hit = rows.find((r) => r.name.toLowerCase() === name.toLowerCase());
-  if (hit) return hit.name;
-  if (rows.length === 0 || rows.length >= 30) return name; // list not set up yet (it seeds on first load) or full
-  await supabase.from("banks").insert({ user_id: userId, name, sort_order: rows.length });
-  return name;
 }
 
 interface Fields {

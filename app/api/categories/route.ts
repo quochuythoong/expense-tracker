@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { getSupabase } from "@/lib/supabaseServer";
-import { DEFAULT_CATEGORIES, PALETTE_KEYS } from "@/lib/types";
+import { loadCategories } from "@/lib/userLists";
+import { PALETTE_KEYS } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -20,27 +21,6 @@ function fail(message: string, status = 400, extra: Record<string, unknown> = {}
 
 const sortRows = (rows: Row[]) =>
   rows.slice().sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
-
-/** The user's categories. A user with none yet (new or existing account) gets the defaults. */
-async function loadCategories(userId: string): Promise<Row[]> {
-  const supabase = getSupabase();
-  const read = async () => {
-    const { data, error } = await supabase.from("categories").select(COLUMNS).eq("user_id", userId);
-    if (error) throw new Error(error.message);
-    return (data ?? []) as Row[];
-  };
-
-  let rows = await read();
-  if (rows.length === 0) {
-    // A concurrent request may seed at the same time; the unique (user_id, name)
-    // constraint makes the loser fail harmlessly, so the error is ignored.
-    await supabase
-      .from("categories")
-      .insert(DEFAULT_CATEGORIES.map((c, i) => ({ user_id: userId, name: c.name, color: c.color, sort_order: i })));
-    rows = await read();
-  }
-  return sortRows(rows);
-}
 
 function cleanName(value: unknown): string | null {
   const name = String(value ?? "").replace(/\s+/g, " ").trim();
