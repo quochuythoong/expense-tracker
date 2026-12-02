@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkPin } from "@/lib/auth";
+import { authenticateCredentials, clearFailures, isBlocked, recordFailure } from "@/lib/auth";
 import { parseNotificationText, parseAmountString } from "@/lib/parser";
 
 export const dynamic = "force-dynamic";
@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
 /**
  * Called by the iOS Shortcuts. Body (JSON):
  *   text    OCR text from the screenshot, or the merchant name for Apple Pay
+ *   username, password   the shortcut owner's login
  *   bank    optional - set by the Apple Pay automation
  *   amount  optional - set by the Apple Pay automation
  * Returns the parsed fields and `quickUrl`, which opens the app with the
@@ -15,8 +16,18 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
-    const denied = checkPin(req, req.headers.get("x-app-pin") || body?.pin);
-    if (denied) return denied;
+    if (isBlocked(req)) {
+      return NextResponse.json({ error: "Too many attempts" }, { status: 429 });
+    }
+    const userId = await authenticateCredentials(
+      String(body?.username ?? ""),
+      String(body?.password ?? "")
+    );
+    if (!userId) {
+      recordFailure(req);
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    clearFailures(req);
 
     const rawText = String(body?.text ?? "");
     const explicitBank = body?.bank ? String(body.bank) : undefined;

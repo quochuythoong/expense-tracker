@@ -3,12 +3,13 @@
 import React, { useState } from "react";
 import { Check, ChevronDown, Trash2, X } from "lucide-react";
 import {
-  BANKS,
-  CATEGORIES,
+  BankItem,
   Category,
+  CategoryItem,
   RECEIVER_BANK_SUGGESTIONS,
   formatVND,
   parseAmountInput,
+  styleFor,
 } from "@/lib/types";
 
 export interface Draft {
@@ -26,6 +27,8 @@ export type SheetMode = "quick" | "new" | "edit";
 interface Props {
   mode: SheetMode;
   draft: Draft;
+  categories: CategoryItem[];
+  banks: BankItem[];
   busy: boolean;
   onChange: (patch: Partial<Draft>) => void;
   onClose: () => void;
@@ -59,6 +62,8 @@ function summary(d: Draft): string {
 export default function TransactionSheet({
   mode,
   draft,
+  categories,
+  banks: bankItems,
   busy,
   onChange,
   onClose,
@@ -71,7 +76,9 @@ export default function TransactionSheet({
 
   const amount = parseAmountInput(draft.amount);
   const canSave = amount > 0 && !busy;
-  const banks = BANKS.includes(draft.bank) || !draft.bank ? BANKS : [...BANKS, draft.bank];
+  // The user's own banks; a bank detected by the shortcut that is not in the list yet is shown too
+  const names = bankItems.map((b) => b.name);
+  const banks = draft.bank && !names.includes(draft.bank) ? [...names, draft.bank] : names;
   const title = mode === "edit" ? "Edit transaction" : mode === "quick" ? "New transaction" : "Add expense";
 
   return (
@@ -213,27 +220,30 @@ export default function TransactionSheet({
               {mode === "edit" ? "Category" : "Tap a category to save:"}
             </label>
             <div className="grid grid-cols-2 gap-2.5">
-              {CATEGORIES.map((cat) => {
+              {categories.map((cat) => {
                 const selected = mode === "edit" && draft.category === cat.name;
+                const st = styleFor(cat.color);
                 return (
                   <button
                     key={cat.name}
                     type="button"
                     disabled={!canSave}
                     onClick={() => onPickCategory(cat.name)}
-                    className={`${cat.bg} ${cat.border} flex items-center justify-center rounded-2xl border px-3 py-3.5 text-xs font-semibold text-ink transition-all duration-150 active:scale-[0.98] disabled:opacity-50 ${
-                      selected
-                        ? "ring-2 ring-ink scale-[1.03] shadow-sm brightness-95"
-                        : ""
+                    className={`${st.bg} ${st.border} flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-3.5 text-xs font-semibold text-ink transition active:scale-[0.98] disabled:opacity-50 ${
+                      selected ? "ring-2 ring-ink" : ""
                     }`}
                   >
-                    {cat.name}
+                    <Check className={`h-3.5 w-3.5 shrink-0 ${selected || mode !== "edit" ? "" : "opacity-0"}`} />
+                    <span className="truncate">{cat.name}</span>
                   </button>
                 );
               })}
             </div>
             {amount === 0 && (
               <p className="mt-2 text-xs text-muted">Enter the amount to enable saving.</p>
+            )}
+            {categories.length === 0 && (
+              <p className="mt-2 text-xs text-muted">Loading categories...</p>
             )}
           </div>
 

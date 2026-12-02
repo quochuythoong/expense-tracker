@@ -1,20 +1,24 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Lock, LogOut, Plus, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Landmark, LogOut, Plus, RefreshCw, Tags } from "lucide-react";
+import AuthScreen from "@/components/AuthScreen";
+import BankManager from "@/components/BankManager";
+import CategoryManager from "@/components/CategoryManager";
 import TransactionSheet, { Draft, SheetMode } from "@/components/TransactionSheet";
 import {
-  CATEGORIES,
+  BankItem,
   Category,
+  CategoryItem,
+  DEFAULT_BANK,
   Transaction,
   formatVND,
   monthBounds,
   parseAmountInput,
+  styleFor,
   toLocalDay,
   toLocalInput,
 } from "@/lib/types";
-
-const PIN_KEY = "expense_app_pin";
 
 interface SheetState {
   mode: SheetMode;
@@ -27,8 +31,8 @@ const p2 = (n: number) => String(n).padStart(2, "0");
 function blankDraft(): Draft {
   return {
     amount: "",
-    bank: "Techcombank",
-    category: "Daily",
+    bank: "",
+    category: "",
     note: "",
     receiverName: "",
     receiverBank: "",
@@ -52,7 +56,7 @@ function draftFromQuery(params: URLSearchParams): Draft {
   return {
     amount: String(parseAmountInput(params.get("amount") || "") || ""),
     bank: params.get("bank") || "Other",
-    category: "Daily",
+    category: "",
     note: params.get("note") || "",
     receiverName: params.get("to") || "",
     receiverBank: params.get("tobank") || "",
@@ -86,10 +90,9 @@ function monthLabel(fromDate: string, toDate: string): string | null {
 }
 
 export default function ExpenseApp() {
-  const [pin, setPin] = useState("");
-  const [pinInput, setPinInput] = useState("");
-  const [isUnlocked, setIsUnlocked] = useState(false);
-  const [authError, setAuthError] = useState("");
+  const [user, setUser] = useState<string | null>(null);
+  const [checking, setChecking] = useState(true);
+  const isUnlocked = user !== null;
 
   const initial = useMemo(() => {
     const now = new Date();
@@ -111,34 +114,38 @@ export default function ExpenseApp() {
 
   const [isClearOpen, setIsClearOpen] = useState(false);
 
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
+
+  const [banks, setBanks] = useState<BankItem[]>([]);
+  const [isBanksOpen, setIsBanksOpen] = useState(false);
+
   const showToast = useCallback((message: string) => {
     setToast(message);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(""), 2600);
   }, []);
 
-  const lock = useCallback(() => {
-    try {
-      localStorage.removeItem(PIN_KEY);
-    } catch {
-      /* private mode */
-    }
-    setIsUnlocked(false);
-    setPin("");
+  const logout = useCallback(async () => {
+    await fetch("/api/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "logout" }),
+    }).catch(() => {});
+    setUser(null);
     setTransactions([]);
+    setCategories([]);
+    setBanks([]);
   }, []);
 
-  const api = useCallback(
-    async (path: string, init: RequestInit = {}) => {
-      const res = await fetch(path, {
-        ...init,
-        headers: { "Content-Type": "application/json", "x-app-pin": pin, ...(init.headers || {}) },
-      });
-      if (res.status === 401) lock();
-      return res;
-    },
-    [pin, lock]
-  );
+  const api = useCallback(async (path: string, init: RequestInit = {}) => {
+    const res = await fetch(path, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...(init.headers || {}) },
+    });
+    if (res.status === 401) setUser(null); // session expired
+    return res;
+  }, []);
 
   // iOS Shortcut link -> open the "choose a category" popup
   useEffect(() => {
@@ -149,41 +156,17 @@ export default function ExpenseApp() {
     }
   }, []);
 
-  const verifyPin = useCallback(async (candidate: string, silent = false) => {
-    try {
-      const res = await fetch("/api/auth", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: candidate }),
-      });
-      if (res.ok) {
-        try {
-          localStorage.setItem(PIN_KEY, candidate);
-        } catch {
-          /* private mode */
-        }
-        setPin(candidate);
-        setIsUnlocked(true);
-        setAuthError("");
-      } else if (!silent) {
-        setAuthError(res.status === 429 ? "Too many attempts, try later" : "Incorrect PIN");
-      }
-    } catch {
-      if (!silent) setAuthError("Connection error");
-    }
+  // Restore the login session on start
+  useEffect(() => {
+    fetch("/api/auth")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.user && setUser(d.user.username))
+      .catch(() => {})
+      .finally(() => setChecking(false));
   }, []);
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(PIN_KEY);
-      if (saved) verifyPin(saved, true);
-    } catch {
-      /* private mode */
-    }
-  }, [verifyPin]);
-
   const fetchTransactions = useCallback(async () => {
-    if (!pin) return;
+    if (!user) return;
     setLoading(true);
     setLoadError("");
     try {
@@ -203,7 +186,48 @@ export default function ExpenseApp() {
     } finally {
       setLoading(false);
     }
-  }, [api, pin, fromDate, toDate]);
+  }, [api, user, fromDate, toDate]);
+
+  const loadCategories = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await api("/api/categories");
+      if (res.ok) {
+        const data = await res.json();
+        setCategories(data.categories || []);
+      }
+    } catch {
+      /* the list keeps its previous value */
+    }
+  }, [api, user]);
+
+  useEffect(() => {
+    if (isUnlocked) loadCategories();
+  }, [isUnlocked, loadCategories]);
+
+  const loadBanks = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await api("/api/banks");
+      if (res.ok) {
+        const data = await res.json();
+        setBanks(data.banks || []);
+      }
+    } catch {
+      /* the list keeps its previous value */
+    }
+  }, [api, user]);
+
+  useEffect(() => {
+    if (isUnlocked) loadBanks();
+  }, [isUnlocked, loadBanks]);
+
+  // A filter on a category that was renamed or deleted falls back to "All"
+  useEffect(() => {
+    if (selectedCategory !== "All" && categories.length > 0 && !categories.some((c) => c.name === selectedCategory)) {
+      setSelectedCategory("All");
+    }
+  }, [categories, selectedCategory]);
 
   useEffect(() => {
     if (isUnlocked) fetchTransactions();
@@ -213,7 +237,7 @@ export default function ExpenseApp() {
 
   const categoryTotals = useMemo(() => {
     const totals = new Map<string, { sum: number; count: number }>();
-    for (const c of CATEGORIES) totals.set(c.name, { sum: 0, count: 0 });
+    for (const c of categories) totals.set(c.name, { sum: 0, count: 0 });
     for (const t of transactions) {
       const e = totals.get(t.category);
       if (e) {
@@ -222,7 +246,7 @@ export default function ExpenseApp() {
       }
     }
     return totals;
-  }, [transactions]);
+  }, [transactions, categories]);
 
   const grandTotal = useMemo(
     () => transactions.reduce((s, t) => s + Number(t.amount), 0),
@@ -256,9 +280,14 @@ export default function ExpenseApp() {
     return Array.from(map.entries());
   }, [filtered]);
 
+  const styleOf = (name: string) => styleFor(categories.find((c) => c.name === name)?.color);
+
   /* -------------------------------- actions ------------------------------- */
 
-  const openNew = () => setSheet({ mode: "new", draft: blankDraft() });
+  const openNew = () => {
+    const bank = banks.find((b) => b.name === DEFAULT_BANK)?.name ?? banks[0]?.name ?? "";
+    setSheet({ mode: "new", draft: { ...blankDraft(), bank } });
+  };
   const openEdit = (tx: Transaction) =>
     setSheet({ mode: "edit", draft: draftFromTransaction(tx), editingId: tx.id });
 
@@ -271,7 +300,8 @@ export default function ExpenseApp() {
     const amount = parseAmountInput(d.amount);
     if (!amount) return;
 
-    const when = new Date(d.date);
+    const parsedWhen = new Date(d.date);
+    const when = Number.isNaN(parsedWhen.getTime()) ? new Date() : parsedWhen;
     const payload = {
       amount,
       bank: d.bank || "Other",
@@ -279,7 +309,7 @@ export default function ExpenseApp() {
       note: d.note,
       receiver_name: d.receiverName,
       receiver_bank: d.receiverBank,
-      transaction_date: (Number.isNaN(when.getTime()) ? new Date() : when).toISOString(),
+      transaction_date: when.toISOString(),
     };
 
     setBusy(true);
@@ -291,8 +321,18 @@ export default function ExpenseApp() {
       });
       if (res.ok) {
         setSheet(null);
-        showToast(editing ? "Changes saved" : `Saved to ${category}`);
-        fetchTransactions();
+        // If the receipt's date is outside the month on screen, jump to that month
+        const savedDay = toLocalDay(when);
+        if (savedDay < fromDate || savedDay > toDate) {
+          const [sy, sm] = savedDay.split("-").map(Number);
+          const b = monthBounds(sy, sm - 1);
+          setFromDate(b.from);
+          setToDate(b.to);
+          showToast(`Saved to ${category} (${b.from.slice(0, 7)})`);
+        } else {
+          showToast(editing ? "Changes saved" : `Saved to ${category}`);
+          fetchTransactions();
+        }
       } else {
         const data = await res.json().catch(() => ({}));
         showToast(data.error || "Could not save");
@@ -336,45 +376,8 @@ export default function ExpenseApp() {
 
   /* --------------------------------- screens ------------------------------- */
 
-  if (!isUnlocked) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-cream p-6">
-        <div className="w-full max-w-xs rounded-3xl border border-line bg-white p-8 text-center shadow-sm">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-pastelSage">
-            <Lock className="h-5 w-5 text-ink" />
-          </div>
-          <h1 className="mb-1 text-lg font-semibold">Expense Tracker</h1>
-          <p className="mb-6 text-xs text-muted">
-            {sheet ? "Enter PIN to save this transaction" : "Enter PIN to continue"}
-          </p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              verifyPin(pinInput);
-            }}
-            className="space-y-4"
-          >
-            <input
-              type="password"
-              inputMode="numeric"
-              placeholder="••••••"
-              value={pinInput}
-              onChange={(e) => setPinInput(e.target.value)}
-              className="w-full rounded-2xl border border-[#E2E0D8] bg-cream py-3 text-center text-xl tracking-[0.5em] focus:border-ink focus:outline-none"
-              autoFocus
-            />
-            {authError && <p className="text-xs font-medium text-red-500">{authError}</p>}
-            <button
-              type="submit"
-              className="w-full rounded-2xl bg-ink py-3 text-sm font-medium text-white transition active:scale-[0.99]"
-            >
-              Unlock
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
+  if (checking) return <div className="min-h-screen bg-cream" />;
+  if (!user) return <AuthScreen hasPending={sheet !== null} onAuthed={setUser} />;
 
   const label = monthLabel(fromDate, toDate);
 
@@ -384,9 +387,23 @@ export default function ExpenseApp() {
       <header className="mb-4 flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Expenses</h1>
-          <p className="text-xs text-muted">Monthly review</p>
+          <p className="text-xs text-muted">{user} · monthly review</p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setIsCategoriesOpen(true)}
+            aria-label="Manage categories"
+            className="rounded-full border border-line bg-white p-2.5 text-ink transition hover:bg-pastelSage/40"
+          >
+            <Tags className="h-4 w-4" />
+          </button>
+          <button
+            onClick={() => setIsBanksOpen(true)}
+            aria-label="Manage banks"
+            className="rounded-full border border-line bg-white p-2.5 text-ink transition hover:bg-pastelBlue/40"
+          >
+            <Landmark className="h-4 w-4" />
+          </button>
           <button
             onClick={fetchTransactions}
             aria-label="Refresh"
@@ -395,8 +412,8 @@ export default function ExpenseApp() {
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </button>
           <button
-            onClick={lock}
-            aria-label="Lock"
+            onClick={logout}
+            aria-label="Log out"
             className="rounded-full border border-line bg-white p-2.5 text-muted"
           >
             <LogOut className="h-4 w-4" />
@@ -477,7 +494,23 @@ export default function ExpenseApp() {
         </div>
 
         <div className="mt-4 space-y-2.5">
-          {CATEGORIES.map((cat) => {
+          <button
+            type="button"
+            onClick={() => setSelectedCategory("All")}
+            aria-pressed={selectedCategory === "All"}
+            className={`block w-full rounded-xl px-2 py-1.5 text-left transition ${
+              selectedCategory === "All" ? "bg-cream ring-1 ring-ink/10" : ""
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium">
+                All <span className="font-normal text-muted">· {transactions.length}</span>
+              </span>
+              <span className="font-semibold">{formatVND(grandTotal)}</span>
+            </div>
+          </button>
+          {categories.map((cat) => {
+            const st = styleFor(cat.color);
             const t = categoryTotals.get(cat.name) ?? { sum: 0, count: 0 };
             const pct = grandTotal > 0 ? Math.round((t.sum / grandTotal) * 100) : 0;
             const active = selectedCategory === cat.name;
@@ -487,7 +520,7 @@ export default function ExpenseApp() {
                 type="button"
                 onClick={() => setSelectedCategory(active ? "All" : cat.name)}
                 className={`block w-full rounded-xl px-2 py-1.5 text-left transition ${
-                  active ? `${cat.bg} ring-1 ring-ink/10` : ""
+                  active ? `${st.bg} ring-1 ring-ink/10` : ""
                 }`}
               >
                 <div className="mb-1 flex items-center justify-between text-xs">
@@ -497,35 +530,12 @@ export default function ExpenseApp() {
                   <span className="font-semibold">{formatVND(t.sum)}</span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-cream">
-                  <div className={`h-full rounded-full ${cat.bar}`} style={{ width: `${pct}%` }} />
+                  <div className={`h-full rounded-full ${st.bar}`} style={{ width: `${pct}%` }} />
                 </div>
               </button>
             );
           })}
         </div>
-      </div>
-
-      {/* CATEGORY FILTER */}
-      <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto pb-1">
-        {["All", ...CATEGORIES.map((c) => c.name)].map((name) => {
-          const cat = CATEGORIES.find((c) => c.name === name);
-          const active = selectedCategory === name;
-          return (
-            <button
-              key={name}
-              onClick={() => setSelectedCategory(name)}
-              className={`whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
-                active
-                  ? cat
-                    ? `${cat.bg} ${cat.border} text-ink ring-1 ring-ink/20`
-                    : "border-ink bg-ink text-white"
-                  : "border-line bg-white text-muted"
-              }`}
-            >
-              {name}
-            </button>
-          );
-        })}
       </div>
 
       {/* LIST */}
@@ -549,7 +559,7 @@ export default function ExpenseApp() {
               </div>
               <div className="space-y-2">
                 {g.items.map((tx) => {
-                  const cat = CATEGORIES.find((c) => c.name === tx.category);
+                  const st = styleOf(tx.category);
                   const time = new Date(tx.transaction_date).toLocaleTimeString("en-GB", {
                     hour: "2-digit",
                     minute: "2-digit",
@@ -570,7 +580,7 @@ export default function ExpenseApp() {
                           {sub ? ` · ${sub}` : ""}
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${cat?.bg ?? "bg-gray-100"}`}>
+                          <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${st.bg}`}>
                             {tx.category}
                           </span>
                           <span className="rounded-md border border-line bg-cream px-2 py-0.5 text-[11px] font-medium text-muted">
@@ -611,12 +621,40 @@ export default function ExpenseApp() {
           key={`${sheet.mode}-${sheet.editingId ?? "new"}`}
           mode={sheet.mode}
           draft={sheet.draft}
+          categories={categories}
+          banks={banks}
           busy={busy}
           onChange={patchDraft}
           onClose={() => setSheet(null)}
           onPickCategory={pickCategory}
           onSaveEdit={() => save(sheet.draft.category)}
           onDelete={deleteEditing}
+        />
+      )}
+
+      {/* MANAGE CATEGORIES */}
+      {isCategoriesOpen && (
+        <CategoryManager
+          categories={categories}
+          api={api}
+          onChanged={() => {
+            loadCategories();
+            fetchTransactions();
+          }}
+          onClose={() => setIsCategoriesOpen(false)}
+        />
+      )}
+
+      {/* MANAGE BANKS */}
+      {isBanksOpen && (
+        <BankManager
+          banks={banks}
+          api={api}
+          onChanged={() => {
+            loadBanks();
+            fetchTransactions();
+          }}
+          onClose={() => setIsBanksOpen(false)}
         />
       )}
 

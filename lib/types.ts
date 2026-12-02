@@ -1,8 +1,11 @@
-export type Category =
-  | "Daily"
-  | "Company Claim"
-  | "Shared - Spouse"
-  | "Shared - Friends";
+/** A category's name. Categories are per user and fully editable. */
+export type Category = string;
+
+export interface CategoryItem {
+  id: string;
+  name: string;
+  color: string; // key of PALETTE
+}
 
 export interface Transaction {
   id: string;
@@ -15,24 +18,52 @@ export interface Transaction {
   receiver_bank: string;
 }
 
-// Tailwind classes must appear as full strings so the compiler keeps them.
-export const CATEGORIES: {
-  name: Category;
-  short: string;
+// Pastel palette a category can use. Class names must appear as full strings
+// so Tailwind keeps them.
+export interface PaletteColor {
+  key: string;
   bg: string;
   border: string;
   bar: string;
-}[] = [
-  { name: "Daily", short: "Daily", bg: "bg-pastelSage", border: "border-[#B8CEB8]", bar: "bg-[#B8CEB8]" },
-  { name: "Company Claim", short: "Claim", bg: "bg-pastelBlue", border: "border-[#B5D0E4]", bar: "bg-[#B5D0E4]" },
-  { name: "Shared - Spouse", short: "Spouse", bg: "bg-pastelPeach", border: "border-[#E6C88A]", bar: "bg-[#E6C88A]" },
-  { name: "Shared - Friends", short: "Friends", bg: "bg-pastelLavender", border: "border-[#CEB5DA]", bar: "bg-[#CEB5DA]" },
+}
+
+export const PALETTE: PaletteColor[] = [
+  { key: "sage", bg: "bg-pastelSage", border: "border-[#B8CEB8]", bar: "bg-[#B8CEB8]" },
+  { key: "blue", bg: "bg-pastelBlue", border: "border-[#B5D0E4]", bar: "bg-[#B5D0E4]" },
+  { key: "peach", bg: "bg-pastelPeach", border: "border-[#E6C88A]", bar: "bg-[#E6C88A]" },
+  { key: "lavender", bg: "bg-pastelLavender", border: "border-[#CEB5DA]", bar: "bg-[#CEB5DA]" },
+  { key: "rose", bg: "bg-pastelRose", border: "border-[#E5C1C1]", bar: "bg-[#E5C1C1]" },
+  { key: "mint", bg: "bg-[#D8EEE6]", border: "border-[#B5DCCD]", bar: "bg-[#B5DCCD]" },
+  { key: "butter", bg: "bg-[#F6EFC6]", border: "border-[#E2D58F]", bar: "bg-[#E2D58F]" },
+  { key: "stone", bg: "bg-[#E9E6DF]", border: "border-[#CFCABF]", bar: "bg-[#CFCABF]" },
 ];
 
-export const CATEGORY_NAMES = CATEGORIES.map((c) => c.name) as Category[];
+export const PALETTE_KEYS = PALETTE.map((p) => p.key);
 
-// Your own accounts (the "from" bank)
-export const BANKS = ["BIDV", "Techcombank", "OCB", "MoMo", "MB", "Apple Pay", "Other"];
+/** Style for a colour key (grey when unknown, e.g. a transaction whose category was removed). */
+export function styleFor(color?: string): PaletteColor {
+  return PALETTE.find((p) => p.key === color) ?? PALETTE[PALETTE.length - 1];
+}
+
+/** Every new account starts with these; each user can then change them freely. */
+export const DEFAULT_CATEGORIES: { name: string; color: string }[] = [
+  { name: "Daily", color: "sage" },
+  { name: "Company Claim", color: "blue" },
+  { name: "Shared - Spouse", color: "peach" },
+  { name: "Shared - Friends", color: "lavender" },
+];
+
+// Your own accounts (the "paid from" banks) are per user, see the banks API
+export interface BankItem {
+  id: string;
+  name: string;
+}
+
+/** Every account starts with these; each user can then add, rename or delete banks. */
+export const DEFAULT_BANKS = ["Techcombank", "BIDV", "OCB", "MoMo", "MB", "Apple Pay", "Other"];
+
+/** The bank preselected when adding an expense by hand. */
+export const DEFAULT_BANK = "Techcombank";
 
 // Suggestions for the receiver's bank (free text is also allowed)
 export const RECEIVER_BANK_SUGGESTIONS = [
