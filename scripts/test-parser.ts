@@ -7,6 +7,7 @@
  * until the whole table passes.
  */
 import { parseNotificationText, parseAllExpenses, parseAmountString, ParsedTransaction } from "../lib/parser";
+import { localToday } from "../lib/ocrPrep";
 
 interface Case {
   name: string;
@@ -312,6 +313,75 @@ Mã giao dịch: ${id}`;
       failed++;
       console.log(`FAIL  parseAllExpenses: ${name}: expected total ${total} ${JSON.stringify(amounts)} got total ${got.total} ${JSON.stringify(have)}`);
     } else console.log(`ok    parseAllExpenses: ${name}`);
+  }
+}
+
+// Transaction history list (Techcombank): merchant, signed amount, message; date headers, no per-row time.
+// The OCR can read a row in different orders, so the same list is tried in each.
+{
+  const HIST = {
+    "title, amount, message": `Today
+PHO CO HAI_DANG NGOC MAI
+- 50,000
+THOONG QUOC HUY transfers PHO BO
+CONG TY TNHH MITO SWEETS
+- 173,000
+133881 3MVO9
+Tuesday, 1 Dec 2026
+KING FOOD
+- 156,000
+KP069384588`,
+    "title, message, amount": `Today
+PHO CO HAI_DANG NGOC MAI
+THOONG QUOC HUY transfers PHO BO
+- 50,000
+CONG TY TNHH MITO SWEETS
+133881 3MVO9
+- 173,000
+Tuesday, 1 Dec 2026
+KING FOOD
+KP069384588
+- 156,000`,
+    "amounts in their own column": `Today
+PHO CO HAI_DANG NGOC MAI
+THOONG QUOC HUY transfers PHO BO
+CONG TY TNHH MITO SWEETS
+133881 3MVO9
+Tuesday, 1 Dec 2026
+KING FOOD
+KP069384588
+- 50,000
+- 173,000
+- 156,000`,
+    "title and amount on one line": `Today
+PHO CO HAI_DANG NGOC MAI - 50,000
+THOONG QUOC HUY transfers PHO BO
+CONG TY TNHH MITO SWEETS - 173,000
+133881 3MVO9
+Tuesday, 1 Dec 2026
+KING FOOD - 156,000
+KP069384588`,
+  };
+  const want = [
+    { amount: 50000, receiverName: "PHO CO HAI_DANG NGOC MAI", note: "PHO BO", date: localToday() },
+    { amount: 173000, receiverName: "CONG TY TNHH MITO SWEETS", note: "", date: localToday() },
+    { amount: 156000, receiverName: "KING FOOD", note: "", date: "2026-12-01" },
+  ];
+  for (const [order, text] of Object.entries(HIST)) {
+    const got = parseAllExpenses(text);
+    const have = got.expenses.map((e) => ({ amount: e.amount, receiverName: e.receiverName, note: e.note, date: e.date }));
+    if (got.total !== 3 || JSON.stringify(have) !== JSON.stringify(want)) {
+      failed++;
+      console.log(`FAIL  history list (${order}): got total ${got.total} ${JSON.stringify(have)}`);
+    } else console.log(`ok    history list (${order})`);
+  }
+  // single receipts must never be mistaken for a list
+  for (const [name, text] of [["Techcombank receipt", TCB_RECEIPT], ["MoMo receipt", MOMO_RECEIPT], ["OCB receipt", OCB_RECEIPT]] as const) {
+    const got = parseAllExpenses(text);
+    if (got.total !== 1) {
+      failed++;
+      console.log(`FAIL  ${name} counted as ${got.total} expenses`);
+    } else console.log(`ok    ${name} is still one expense`);
   }
 }
 

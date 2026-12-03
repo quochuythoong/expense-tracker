@@ -115,7 +115,8 @@ function batchFromQuery(params: URLSearchParams): { items: BatchItem[]; more: nu
 function whenOfItem(item: BatchItem): Date {
   const now = new Date();
   const nowTime = `${p2(now.getHours())}:${p2(now.getMinutes())}`;
-  if (item.date) return new Date(`${item.date}T${item.time ?? nowTime}:00`);
+  // A history list gives the day but no time: keep today's real time, use midday for earlier days
+  if (item.date) return new Date(`${item.date}T${item.time ?? (item.date === toLocalDay(now) ? nowTime : "12:00")}:00`);
   if (item.time) return new Date(`${toLocalDay(now)}T${item.time}:00`);
   return now;
 }

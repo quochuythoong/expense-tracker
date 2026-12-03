@@ -20,7 +20,8 @@ function summarize(e: { amount: number; who: string; date: string | null; time: 
  *   amount  optional - set by the Apple Pay automation
  * Returns the parsed fields, `categories` (the user's category names, for the
  * shortcut's menu), `direction` ("out" expense / "in" money received / "unknown"),
- * `receipts` (how many expenses were on a stacked screenshot), `summary` (one line to
+ * `receipts` (how many expenses were on a stacked screenshot), `expenses` (each of them),
+ * `expenseCount`, `summary` (one line to
  * show as the menu prompt) and `quickUrl`, which opens the app with the popup filled in.
  * The OCR text is only parsed in memory: it is never stored or logged.
  */
@@ -44,7 +45,12 @@ export async function POST(req: NextRequest) {
     const explicitBank = body?.bank ? String(body.bank) : undefined;
     const explicitAmount = parseAmountString(body?.amount);
 
-    const parsed = parseNotificationText(rawText, explicitBank);
+    // Some screens (a history list) never show the bank's name: `defaultBank` fills that gap only
+    const defaultBank = String(body?.defaultBank ?? "").trim().slice(0, 40);
+    const bankOf = (b: string) => (b === "Other" && defaultBank ? defaultBank : b);
+
+    const first = parseNotificationText(rawText, explicitBank);
+    const parsed = { ...first, bank: bankOf(first.bank) };
     const amount = explicitAmount > 0 ? explicitAmount : parsed.amount;
 
     // Prefer the configured production address so a shortcut that still calls an
@@ -66,11 +72,11 @@ export async function POST(req: NextRequest) {
     );
 
     // Every expense on a stacked screenshot (up to 3), for the app's step-by-step popup
-    const all = explicitBank ? { expenses: [], total: 0 } : parseAllExpenses(rawText, explicitBank);
+    const all = parseAllExpenses(rawText, explicitBank);
     const multiple = all.total >= 2;
     const expenses = all.expenses.map((e) => ({
       amount: e.amount,
-      bank: e.bank,
+      bank: bankOf(e.bank),
       note: e.note,
       receiverName: e.receiverName,
       receiverBank: e.receiverBank,

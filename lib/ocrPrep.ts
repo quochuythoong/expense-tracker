@@ -164,3 +164,110 @@ function markPartials(blocks: ReceiptBlock[]): ReceiptBlock[] {
     partial: (headerVaries && !headers[i]) || (endVaries && !ends[i]),
   }));
 }
+
+/* -------------------------------------------------------------------------- */
+/* Transaction history lists (one row per transaction, no per-row time stamp)   */
+/* -------------------------------------------------------------------------- */
+
+export interface ListRow {
+  title: string; // merchant / receiver
+  subtitle: string; // message or reference line(s)
+  amount: string; // e.g. "- 50,000"
+  date: string | null; // from the date header above the row (YYYY-MM-DD)
+}
+
+const MONTHS: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+};
+
+/** Today's date (YYYY-MM-DD) in the user's time zone: Vietnam (UTC+7) unless APP_UTC_OFFSET says otherwise. */
+export function localToday(offsetMinutes?: number): string {
+  let off = offsetMinutes;
+  if (off === undefined) {
+    const m = /^([+-])(\d{2}):(\d{2})$/.exec(process.env.APP_UTC_OFFSET || "");
+    off = m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 420;
+  }
+  return new Date(Date.now() + off * 60_000).toISOString().slice(0, 10);
+}
+
+const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const p2 = (n: number) => String(n).padStart(2, "0");
+
+/** "Today", "Yesterday", "Tuesday, 1 Dec 2026", "01/12/2026" on a line of their own -> ISO date. */
+function headerDate(line: string): string | null {
+  const f = fold(line).trim().replace(/[:,.]+$/, "");
+  if (f === "today" || f === "hom nay") return localToday();
+  if (f === "yesterday" || f === "hom qua") return addDays(localToday(), -1);
+
+  let m = /^(?:[a-z]+,?\s+)?(\d{1,2})\s+([a-z]{3})[a-z]*\.?,?\s+(\d{4})$/.exec(f);
+  if (m && MONTHS[m[2]]) return `${m[3]}-${p2(MONTHS[m[2]])}-${p2(Number(m[1]))}`;
+  m = /^(?:[a-z]+,?\s+)?(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/.exec(f);
+  if (m) return `${m[3]}-${p2(Number(m[2]))}-${p2(Number(m[1]))}`;
+  return null;
+}
+
+// "- 50,000", "-173.000 VND", optionally preceded by the row's title on the same line
+const ROW_AMOUNT_RE = /^(.*?)\s*([-+−–]\s*(?:\d{1,3}(?:[.,]\d{3})+|\d{4,}))\s*(?:vnd|₫|đ|d)?$/i;
+
+/** Message / reference lines (as opposed to the merchant name). */
+function isSecondaryLine(line: string): boolean {
+  const f = fold(line).trim();
+  if (/\btransfers?\b/.test(f)) return true;
+  const digits = (f.match(/\d/g) || []).length;
+  if (f.length > 0 && digits / f.length >= 0.35) return true;
+  return /^[a-z]{1,4}\d{5,}/.test(f);
+}
+
+/**
+ * Splits a history list: one row per signed amount ("- 50,000"), each with the merchant name,
+ * an optional message line and the date from the header above it. Returns null unless the
+ * text really is such a list (at least two signed amounts and one merchant line per amount).
+ * Works whatever order the OCR reads a row in (title, amount, message or title, message, amount).
+ */
+export function splitListRows(lines: string[]): ListRow[] | null {
+  interface Item {
+    idx: number;
+    text: string;
+  }
+  const primaries: Item[] = [];
+  const secondaries: Item[] = [];
+  const amounts: Item[] = [];
+  const headers: { idx: number; date: string }[] = [];
+
+  lines.forEach((line, idx) => {
+    const text = line.trim();
+    if (!text) return;
+    const hd = headerDate(text);
+    if (hd) {
+      headers.push({ idx, date: hd });
+      return;
+    }
+    const m = ROW_AMOUNT_RE.exec(text);
+    if (m) {
+      amounts.push({ idx, text: m[2].replace(/\s+/g, " ").trim() });
+      const prefix = m[1].trim();
+      if (prefix.length >= 3 && !prefix.endsWith(":")) primaries.push({ idx, text: prefix });
+      else if (prefix.endsWith(":")) amounts.pop(); // a labelled field ("Số tiền: -5,000"), not a list row
+      return;
+    }
+    if (text.replace(/[^\p{L}\p{N}]/gu, "").length < 3) return; // icon / bullet noise
+    (isSecondaryLine(text) ? secondaries : primaries).push({ idx, text });
+  });
+
+  if (amounts.length < 2 || primaries.length !== amounts.length) return null;
+
+  const dateAt = (idx: number) => {
+    let d: string | null = null;
+    for (const h of headers) if (h.idx < idx) d = h.date;
+    return d;
+  };
+
+  return amounts.map((amt, k) => {
+    const title = primaries[k];
+    const next = primaries[k + 1];
+    const subs = secondaries
+      .filter((s) => (k === 0 ? true : s.idx > title.idx) && (!next || s.idx < next.idx))
+      .map((s) => s.text);
+    return { title: title.text, subtitle: subs.join(" "), amount: amt.text, date: dateAt(title.idx) };
+  });
+}

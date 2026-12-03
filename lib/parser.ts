@@ -7,7 +7,7 @@
  * The app pre-fills the popup with the result and the user can correct it.
  */
 
-import { redactSensitive, splitReceipts } from "./ocrPrep";
+import { redactSensitive, splitListRows, splitReceipts } from "./ocrPrep";
 
 export interface ParsedTransaction {
   amount: number; // VND, 0 when not found
@@ -483,7 +483,7 @@ function tidyNote(note: string): string {
 function simplifyNote(note: string): string {
   if (RETAIL_RE.test(note.replace(/\s+/g, " "))) return note; // handled by the caller
   // Techcombank template: "<acct>, <PAYEE>,<SENDER> transfers <content>"
-  const m = note.match(/,[^,]*\btransfers?\s+(.+)$/i);
+  const m = note.match(/(?:^|,)[^,]*\btransfers?\s+(.+)$/i);
   if (m) return clean(m[1]);
   return tidyNote(note);
 }
@@ -769,7 +769,35 @@ function readReceipts(rawText: string, explicitBank?: string): { blocks: ParsedB
     .filter(Boolean);
 
   const split = splitReceipts(lines);
-  if (split.length < 2) return { blocks: [{ p: parseLines(lines, explicitBank), partial: false, index: 0 }], stacked: false };
+  if (split.length < 2) {
+    // A transaction history list: one row per signed amount
+    const rows = splitListRows(lines);
+    if (rows) {
+      const bank = explicitBank?.trim() ? resolveExplicitBank(explicitBank) : detectSourceBank(lines, lines.map(fold));
+      return {
+        blocks: rows.map((row, index) => {
+          const money = parseLines([row.amount]); // amount and direction only
+          const sub = row.subtitle ? simplifyNote(clean(row.subtitle)) : "";
+          const isRef = !sub || hasLongDigits(sub) || isIdLike(sub) || /^[A-Z]{0,4}\d{5,}\b/i.test(sub);
+          return {
+            p: {
+              ...money,
+              bank,
+              receiverName: clean(row.title).slice(0, 120),
+              receiverBank: "",
+              note: isRef ? "" : sub.slice(0, 160),
+              date: row.date,
+              time: null,
+            },
+            partial: false,
+            index,
+          };
+        }),
+        stacked: true,
+      };
+    }
+    return { blocks: [{ p: parseLines(lines, explicitBank), partial: false, index: 0 }], stacked: false };
+  }
 
   const fallbackBank = explicitBank?.trim() ? undefined : detectSourceBank(lines, lines.map(fold));
   return {
