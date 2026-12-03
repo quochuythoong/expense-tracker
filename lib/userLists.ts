@@ -59,3 +59,21 @@ export async function resolveBank(userId: string, name: string): Promise<string>
   await supabase.from("banks").insert({ user_id: userId, name, sort_order: rows.length });
   return name;
 }
+
+/**
+ * Is the same payment already recorded? Same amount and bank within a minute of the
+ * receipt's own time. Used when a receipt carries a date and time (an SMS and a
+ * screenshot of the same payment must not both be saved).
+ */
+export async function findDuplicate(userId: string, amount: number, bank: string, when: Date): Promise<boolean> {
+  const { data } = await getSupabase()
+    .from("transactions")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("amount", amount)
+    .eq("bank", bank)
+    .gte("transaction_date", new Date(when.getTime() - 60_000).toISOString())
+    .lte("transaction_date", new Date(when.getTime() + 60_000).toISOString())
+    .limit(1);
+  return !!data && data.length > 0;
+}

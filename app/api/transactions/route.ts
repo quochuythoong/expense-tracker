@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { getSupabase } from "@/lib/supabaseServer";
-import { resolveBank } from "@/lib/userLists";
+import { findDuplicate, resolveBank } from "@/lib/userLists";
 import { Category } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -108,6 +108,13 @@ export async function POST(req: NextRequest) {
     if (typeof fields === "string") return fail(fields);
     if (fields.category && !(await categoryExists(userId, fields.category))) return fail("Unknown category");
     if (fields.bank) fields.bank = await resolveBank(userId, fields.bank);
+
+    // Batch saves from the multi-receipt popup ask for this: skip a payment that is already recorded
+    if (body.checkDuplicate === true && fields.amount && fields.bank && fields.transaction_date) {
+      if (await findDuplicate(userId, fields.amount, fields.bank, new Date(fields.transaction_date))) {
+        return NextResponse.json({ duplicate: true });
+      }
+    }
 
     const { data, error } = await getSupabase()
       .from("transactions")

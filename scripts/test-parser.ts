@@ -6,7 +6,7 @@
  * read badly, paste its OCR text here as a new case, then adjust lib/parser.ts
  * until the whole table passes.
  */
-import { parseNotificationText, parseAmountString, ParsedTransaction } from "../lib/parser";
+import { parseNotificationText, parseAllExpenses, parseAmountString, ParsedTransaction } from "../lib/parser";
 
 interface Case {
   name: string;
@@ -88,6 +88,46 @@ Transaction ID: FT26327482558783 BNK
 Share receipt
 Repeat transaction
 Having trouble? We're here to help`;
+
+// BIDV notification list as read from a screenshot: the top receipt has lost its header, the
+// bottom one is whole. Account number and balance are on screen and must never be read.
+const BIDV_LIST = `Thời gian giao dịch: 14:48 28/11/2026
+Tài khoản thanh toán: 6410996864
+Số tiền GD: -31,000 VND
+Số dư cuối: 383,773 VND
+Nội dung giao dịch:
+Retail-511957******7105-896231-2026-11-
+26 00:00:44-Green SM
+Mã giao dịch: 060mftS-8DwzOWByP
+10:42:42
+BIDV xin thông báo tới Quý khách
+Thời gian giao dịch: 10:42 28/11/2026
+Tài khoản thanh toán: 6410996864
+Số tiền GD: +150,000 VND
+Số dư cuối: 383,773 VND
+Nội dung giao dịch: TKThe
+:0004100038620001, tai OCB. QUA DI TOT
+NGHIEP BAN BA BO ANH
+-CTLNHIDI000017614233035-1/1-CRE-002
+Mã giao dịch: 08315eB4-8DwisPBq7`;
+
+// Two whole expenses stacked: the top one is chosen and the count tells the app to warn.
+const BIDV_TWO_EXPENSES = `10:50:01
+BIDV xin thông báo tới Quý khách
+Thời gian giao dịch: 10:50 28/11/2026
+Tài khoản thanh toán: 6410996864
+Số tiền GD: -45,000 VND
+Số dư cuối: 500,000 VND
+Nội dung giao dịch: Retail-511957******7105-111111-2026-11-28 10:49:12-GRAB*FOOD
+Mã giao dịch: AAA111
+09:30:10
+BIDV xin thông báo tới Quý khách
+Thời gian giao dịch: 09:30 28/11/2026
+Tài khoản thanh toán: 6410996864
+Số tiền GD: -20,000 VND
+Số dư cuối: 545,000 VND
+Nội dung giao dịch: Retail-511957******7105-222222-2026-11-28 09:29:00-SHOPEE
+Mã giao dịch: BBB222`;
 
 const cases: Case[] = [
   {
@@ -177,9 +217,43 @@ const cases: Case[] = [
     expect: { amount: 150000, receiverName: "CONG TY THANH CONG" },
   },
   {
+    name: "BIDV list: picks the expense, ignores the incoming one, card payment -> merchant",
+    text: BIDV_LIST,
+    expect: {
+      amount: 31000,
+      bank: "BIDV",
+      date: "2026-11-28",
+      time: "14:48",
+      receiverName: "Green SM",
+      note: "Card payment",
+      direction: "out",
+      receipts: 1,
+    },
+  },
+  {
+    name: "BIDV list: two whole expenses -> top one, receipts = 2",
+    text: BIDV_TWO_EXPENSES,
+    expect: { amount: 45000, bank: "BIDV", time: "10:50", receiverName: "GRAB*FOOD", direction: "out", receipts: 2 },
+  },
+  {
+    name: "BIDV single incoming receipt: routing codes removed from the note, direction in",
+    text: BIDV_LIST.split("10:42:42")[1],
+    expect: { amount: 150000, bank: "BIDV", direction: "in", note: "QUA DI TOT NGHIEP BAN BA BO ANH", receipts: 1 },
+  },
+  {
+    name: "BIDV automatic card payment banner (SMS style)",
+    text: "BIDV: TK 6410996864 -31,000VND luc 14:48 28/11/2026. SD: 383,773VND. ND: Retail-511957******7105-896231-2026-11-26 00:00:44-Green SM",
+    expect: { amount: 31000, bank: "BIDV", direction: "out", receiverName: "Green SM", time: "14:48" },
+  },
+  {
+    name: "Techcombank incoming banner is marked as incoming",
+    text: "Techcombank: TK 1907****1019 +1,000,000 VND luc 09:15 01/12/2026 ND: Luong thang 11",
+    expect: { amount: 1000000, direction: "in" },
+  },
+  {
     name: "Empty text",
     text: "",
-    expect: { amount: 0, bank: "Other", note: "", receiverName: "", receiverBank: "", date: null, time: null },
+    expect: { amount: 0, bank: "Other", note: "", receiverName: "", receiverBank: "", date: null, time: null, direction: "unknown", receipts: 1 },
   },
 ];
 
@@ -196,6 +270,48 @@ for (const c of cases) {
     console.log(`FAIL  ${c.name}\n${diffs.join("\n")}`);
   } else {
     console.log(`ok    ${c.name}`);
+  }
+}
+
+// Privacy: nothing the user's own account number or balance can leak into any parsed field
+{
+  const got = parseNotificationText(BIDV_LIST);
+  const blob = JSON.stringify(got);
+  const leaks = ["6410996864", "383,773", "383773", "0004100038620001", "7105"].filter((x) => blob.includes(x));
+  if (leaks.length) {
+    failed++;
+    console.log(`FAIL  privacy: parsed output contains ${leaks.join(", ")}`);
+  } else console.log("ok    privacy: account number and balance never appear in the output");
+}
+
+// Several expenses on one screenshot -> every one, top to bottom, at most 3
+{
+  const block = (hh: string, amt: number, who: string, id: string) => `${hh}:00:01
+BIDV xin thông báo tới Quý khách
+Thời gian giao dịch: ${hh}:00 28/11/2026
+Tài khoản thanh toán: 6410996864
+Số tiền GD: -${amt.toLocaleString("en-US")} VND
+Số dư cuối: 500,000 VND
+Nội dung giao dịch: Retail-511957******7105-111111-2026-11-28 ${hh}:00:00-${who}
+Mã giao dịch: ${id}`;
+  const checks: [string, ReturnType<typeof parseAllExpenses>, number, number[]][] = [
+    ["stacked list with one expense + one incoming", parseAllExpenses(BIDV_LIST), 1, [31000]],
+    ["two whole expenses", parseAllExpenses(BIDV_TWO_EXPENSES), 2, [45000, 20000]],
+    [
+      "four expenses are capped at 3",
+      parseAllExpenses([block("15", 10000, "AAA", "A1"), block("14", 20000, "BBB", "B2"), block("13", 30000, "CCC", "C3"), block("12", 40000, "DDD", "D4")].join("\n")),
+      4,
+      [10000, 20000, 30000],
+    ],
+    ["a single receipt", parseAllExpenses(TCB_RECEIPT), 1, [119980]],
+    ["no amount at all", parseAllExpenses("hello"), 0, []],
+  ];
+  for (const [name, got, total, amounts] of checks) {
+    const have = got.expenses.map((e) => e.amount);
+    if (got.total !== total || JSON.stringify(have) !== JSON.stringify(amounts)) {
+      failed++;
+      console.log(`FAIL  parseAllExpenses: ${name}: expected total ${total} ${JSON.stringify(amounts)} got total ${got.total} ${JSON.stringify(have)}`);
+    } else console.log(`ok    parseAllExpenses: ${name}`);
   }
 }
 

@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Landmark, LogOut, Plus, RefreshCw, Tags } fr
 import AuthScreen from "@/components/AuthScreen";
 import BankManager from "@/components/BankManager";
 import CategoryManager from "@/components/CategoryManager";
+import MultiExpenseSheet, { BatchItem, Pick } from "@/components/MultiExpenseSheet";
 import TransactionSheet, { Draft, SheetMode } from "@/components/TransactionSheet";
 import {
   BankItem,
@@ -76,6 +77,49 @@ function draftFromTransaction(tx: Transaction): Draft {
   };
 }
 
+/** The shortcut sends up to 3 expenses in one link (?quick=multi&batch=<base64url JSON>). */
+function batchFromQuery(params: URLSearchParams): { items: BatchItem[]; more: number } | null {
+  try {
+    const raw = params.get("batch");
+    if (!raw) return null;
+    const b64 = raw.replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const list = JSON.parse(new TextDecoder().decode(bytes));
+    if (!Array.isArray(list)) return null;
+
+    const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+    const items: BatchItem[] = [];
+    for (const e of list.slice(0, 3)) {
+      const amount = Number(e?.a);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 99_999_999_999) continue;
+      const d = str(e?.d, 10);
+      const t = str(e?.t, 5);
+      items.push({
+        amount: Math.round(amount),
+        bank: str(e?.b, 40) || "Other",
+        note: str(e?.n, 160),
+        receiverName: str(e?.to, 120),
+        receiverBank: str(e?.tb, 60),
+        date: /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null,
+        time: /^\d{2}:\d{2}$/.test(t) ? t : null,
+      });
+    }
+    const more = Math.max(0, Math.min(99, Number(params.get("more")) || 0));
+    return items.length ? { items, more } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Date + time of a batch item in the phone's own time zone (missing parts fall back to now). */
+function whenOfItem(item: BatchItem): Date {
+  const now = new Date();
+  const nowTime = `${p2(now.getHours())}:${p2(now.getMinutes())}`;
+  if (item.date) return new Date(`${item.date}T${item.time ?? nowTime}:00`);
+  if (item.time) return new Date(`${toLocalDay(now)}T${item.time}:00`);
+  return now;
+}
+
 function shiftMonth(fromDate: string, delta: number) {
   const [y, m] = fromDate.split("-").map(Number);
   const target = new Date(y, m - 1 + delta, 1);
@@ -108,6 +152,7 @@ export default function ExpenseApp() {
   const [loadError, setLoadError] = useState("");
 
   const [sheet, setSheet] = useState<SheetState | null>(null);
+  const [multi, setMulti] = useState<{ items: BatchItem[]; more: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -150,7 +195,12 @@ export default function ExpenseApp() {
   // iOS Shortcut link -> open the "choose a category" popup
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("quick") === "1") {
+    const quick = params.get("quick");
+    if (quick === "multi") {
+      const batch = batchFromQuery(params);
+      if (batch) setMulti(batch);
+      window.history.replaceState({}, "", "/");
+    } else if (quick === "1") {
       setSheet({ mode: "quick", draft: draftFromQuery(params) });
       window.history.replaceState({}, "", "/");
     }
@@ -350,6 +400,79 @@ export default function ExpenseApp() {
     else save(category);
   };
 
+  /** Save the receipts chosen in the step-by-step popup, one request each. */
+  const saveMulti = async (picks: Pick[]) => {
+    if (!multi) return;
+    setBusy(true);
+    let saved = 0;
+    let duplicates = 0;
+    let failed = 0;
+    let firstSaved: Date | null = null;
+
+    try {
+      for (let i = 0; i < multi.items.length; i++) {
+        const category = picks[i];
+        if (!category) continue; // skipped
+        const item = multi.items[i];
+        const when = whenOfItem(item);
+        try {
+          const res = await api("/api/transactions", {
+            method: "POST",
+            body: JSON.stringify({
+              amount: item.amount,
+              bank: item.bank,
+              category,
+              note: item.note,
+              receiver_name: item.receiverName,
+              receiver_bank: item.receiverBank,
+              transaction_date: when.toISOString(),
+              // a receipt with its own date and time can be matched against what is already saved
+              checkDuplicate: !!(item.date && item.time),
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) failed++;
+          else if (data.duplicate) duplicates++;
+          else {
+            saved++;
+            if (!firstSaved) firstSaved = when;
+          }
+        } catch {
+          failed++;
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+
+    // Keep the popup open if nothing went through, so the choices are not lost
+    if (saved === 0 && duplicates === 0 && failed > 0) {
+      showToast("Could not save, check your connection");
+      return;
+    }
+    setMulti(null);
+    showToast(
+      [
+        saved ? `Saved ${saved} expense${saved === 1 ? "" : "s"}` : "Nothing new saved",
+        duplicates ? `${duplicates} already saved` : "",
+        failed ? `${failed} failed` : "",
+      ]
+        .filter(Boolean)
+        .join(", ")
+    );
+
+    const first = firstSaved as Date | null;
+    const day = first ? toLocalDay(first) : null;
+    if (day && (day < fromDate || day > toDate)) {
+      const [sy, sm] = day.split("-").map(Number);
+      const b = monthBounds(sy, sm - 1);
+      setFromDate(b.from);
+      setToDate(b.to);
+    } else {
+      fetchTransactions();
+    }
+  };
+
   const deleteEditing = async () => {
     if (!sheet?.editingId) return;
     setBusy(true);
@@ -377,7 +500,7 @@ export default function ExpenseApp() {
   /* --------------------------------- screens ------------------------------- */
 
   if (checking) return <div className="min-h-screen bg-cream" />;
-  if (!user) return <AuthScreen hasPending={sheet !== null} onAuthed={setUser} />;
+  if (!user) return <AuthScreen hasPending={sheet !== null || multi !== null} onAuthed={setUser} />;
 
   const label = monthLabel(fromDate, toDate);
 
@@ -629,6 +752,18 @@ export default function ExpenseApp() {
           onPickCategory={pickCategory}
           onSaveEdit={() => save(sheet.draft.category)}
           onDelete={deleteEditing}
+        />
+      )}
+
+      {/* SEVERAL RECEIPTS ON ONE SCREENSHOT */}
+      {multi && (
+        <MultiExpenseSheet
+          items={multi.items}
+          more={multi.more}
+          categories={categories}
+          busy={busy}
+          onSave={saveMulti}
+          onClose={() => setMulti(null)}
         />
       )}
 

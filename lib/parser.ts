@@ -7,6 +7,8 @@
  * The app pre-fills the popup with the result and the user can correct it.
  */
 
+import { redactSensitive, splitReceipts } from "./ocrPrep";
+
 export interface ParsedTransaction {
   amount: number; // VND, 0 when not found
   bank: string; // the bank/wallet the money left from
@@ -15,6 +17,10 @@ export interface ParsedTransaction {
   receiverBank: string;
   date: string | null; // YYYY-MM-DD (as printed on the screen)
   time: string | null; // HH:mm
+  /** "out" = money left the account (an expense), "in" = money received, "unknown" = can't tell */
+  direction: "out" | "in" | "unknown";
+  /** How many complete receipts were on the screenshot (1 normally; 2+ for a stacked list) */
+  receipts: number;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -83,7 +89,12 @@ interface BankDef {
 // All patterns run against folded (lowercase, no accents) text.
 const BANK_DEFS: BankDef[] = [
   { label: "Techcombank", brand: /\b(?:techcombank|tcb)\b/, full: /\bky thuong\b/ },
-  { label: "BIDV", brand: /\bbidv\b/, full: /\bdau tu va phat trien\b/ },
+  {
+    label: "BIDV",
+    brand: /\bbidv\b/,
+    full: /\bdau tu va phat trien\b/,
+    cues: /xin thong bao toi quy khach|so tien gd|tai khoan thanh toan/,
+  },
   { label: "OCB", brand: /\b(?:d?ocb|omni)\b/, full: /\bphuong dong\b/ },
   { label: "MB", brand: /\b(?:mbbank|mb bank|mb)\b/, full: /\bquan doi\b/ },
   {
@@ -284,8 +295,11 @@ export function parseAmountString(raw: string | number | undefined | null): numb
   return parsed && parsed.value > 0 ? parsed.value : 0;
 }
 
-function detectAmount(lines: string[], flines: string[]): { value: number; line: number } {
-  let best: { value: number; score: number; line: number } | null = null;
+function detectAmount(
+  lines: string[],
+  flines: string[]
+): { value: number; line: number; sign: "-" | "+" | "" } {
+  let best: { value: number; score: number; line: number; sign: "-" | "+" | "" } | null = null;
 
   for (let i = 0; i < lines.length; i++) {
     const masked = maskDatesAndTimes(lines[i]);
@@ -329,7 +343,9 @@ function detectAmount(lines: string[], flines: string[]): { value: number; line:
 
       const beforeSign = prefix.replace(/(?:vnd|₫)\s*$/, "").trimEnd();
       const signCh = beforeSign.slice(-1);
-      if (/[-+−–—]/.test(signCh) && !/[a-z0-9]/.test(beforeSign.slice(-2, -1))) score += 3;
+      const hasSign = /[-+−–—]/.test(signCh) && !/[a-z0-9]/.test(beforeSign.slice(-2, -1));
+      if (hasSign) score += 3;
+      const sign: "-" | "+" | "" = hasSign ? (signCh === "+" ? "+" : "-") : "";
 
       const labelZone = `${prev} ${window}`;
       if (/(so tien|amount|tong tien|gia tri|\bgd\s*[:：]|\btotal\b|\bsotien\b)/.test(labelZone)) score += 2;
@@ -338,10 +354,10 @@ function detectAmount(lines: string[], flines: string[]): { value: number; line:
       // Plain 5-9 digit numbers with no marker are a weak last resort
       if (score === 0 && !grouped && token.length >= 5) score = 0.5;
 
-      if (score > 0 && (!best || score > best.score)) best = { value, score, line: i };
+      if (score > 0 && (!best || score > best.score)) best = { value, score, line: i, sign };
     }
   }
-  return best ? { value: best.value, line: best.line } : { value: 0, line: -1 };
+  return best ? { value: best.value, line: best.line, sign: best.sign } : { value: 0, line: -1, sign: "" };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -448,11 +464,40 @@ const NOTE_LABELS = [
   "tin nhan", "content", "description", "remarks?", "memo",
 ];
 
+/**
+ * Card payments (including automatic ones such as Grab, Shopee, XanhSM) are described as
+ * "Retail-<card>-<ref>-<yyyy-mm-dd hh:mm:ss>-<MERCHANT>".
+ */
+const RETAIL_RE = /^retail\s*-.*?\d{2}:\d{2}:\d{2}\s*-\s*(.+)$/i;
+
+/** Removes bank routing codes from a transfer message, leaving what the sender typed. */
+function tidyNote(note: string): string {
+  let n = clean(note);
+  // "TKThe :****0001, tai OCB. <message>"
+  n = n.replace(/^tk\s*(?:the|thẻ)?\s*:\s*[\d*]{4,}\s*,\s*tai\s+[\w ]{2,20}?\.\s*/i, "");
+  // trailing reference code: "-CTLNHIDI****5035-1/1-CRE-002"
+  n = n.replace(/\s*-\s*[A-Z]*\*{4}\d{4}.*$/i, "").replace(/\s*-\s*[A-Z]{0,12}\d{6,}.*$/i, "");
+  return clean(n);
+}
+
 function simplifyNote(note: string): string {
+  if (RETAIL_RE.test(note.replace(/\s+/g, " "))) return note; // handled by the caller
   // Techcombank template: "<acct>, <PAYEE>,<SENDER> transfers <content>"
   const m = note.match(/,[^,]*\btransfers?\s+(.+)$/i);
   if (m) return clean(m[1]);
-  return note;
+  return tidyNote(note);
+}
+
+function detectDirection(sign: "-" | "+" | "", flines: string[]): "out" | "in" | "unknown" {
+  if (sign === "-") return "out";
+  if (sign === "+") return "in";
+  const text = flines.join(" ");
+  const incoming = /\b(?:nhan tien|tien vao|ghi co|da nhan|nhan duoc|so tien nhan|received|credited)\b/.test(text);
+  const outgoing =
+    /\b(?:ghi no|debit|chuyen tien|chuyen khoan|thanh toan|payment|paid|rut tien|da chi|purchase|retail|transfers?)\b/.test(text);
+  if (incoming && !outgoing) return "in";
+  if (outgoing && !incoming) return "out";
+  return "unknown";
 }
 
 function detectNote(
@@ -466,8 +511,16 @@ function detectNote(
   const hit = findLabel(lines, flines, NOTE_LABELS, ["nd", "n\\.d"]);
   if (hit) {
     let fromLabel = "";
-    if (hit.inline) fromLabel = clean(cutAtNextLabel(hit.inline));
-    else {
+    if (hit.inline) {
+      // the message may wrap onto the lines below it
+      const parts = [clean(cutAtNextLabel(hit.inline))];
+      for (let k = hit.line + 1; k < lines.length && parts.length < 3; k++) {
+        const f = flines[k];
+        if (isStopLine(f) || isBankLine(lines[k], f) || /^\d{1,2}[:h]\d{2}/.test(lines[k])) break;
+        parts.push(lines[k]);
+      }
+      fromLabel = clean(parts.join(" "));
+    } else {
       const parts: string[] = [];
       for (let k = hit.line + 1; k < lines.length && parts.length < 2; k++) {
         const f = flines[k];
@@ -655,20 +708,20 @@ function detectReceiverBank(lines: string[], flines: string[], sourceBank: strin
 /* Public API                                                                  */
 /* -------------------------------------------------------------------------- */
 
-export function parseNotificationText(rawText: string, explicitBank?: string): ParsedTransaction {
-  const text = String(rawText || "").normalize("NFC").replace(/\r/g, "\n");
-  const lines = text
-    .split("\n")
-    .map((l) => l.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
+type Core = Omit<ParsedTransaction, "receipts">;
+
+function parseLines(lines: string[], explicitBank?: string, fallbackBank?: string): Core {
   const flines = lines.map(fold);
 
-  const { value: amount, line: amountLine } = detectAmount(lines, flines);
+  const { value: amount, line: amountLine, sign } = detectAmount(lines, flines);
   const { date, time } = detectDateTime(lines);
 
-  const bank = explicitBank?.trim()
-    ? resolveExplicitBank(explicitBank)
-    : detectSourceBank(lines, flines);
+  let bank: string;
+  if (explicitBank?.trim()) bank = resolveExplicitBank(explicitBank);
+  else {
+    bank = detectSourceBank(lines, flines);
+    if (bank === "Other" && fallbackBank) bank = fallbackBank;
+  }
 
   let receiverName = detectReceiverName(lines, flines);
   const receiverBank = detectReceiverBank(lines, flines, bank);
@@ -679,6 +732,13 @@ export function parseNotificationText(rawText: string, explicitBank?: string): P
   }
 
   let note = detectNote(lines, flines, amountLine, receiverName, bank);
+
+  // Card payment line: the merchant is the receiver
+  const retail = note.replace(/\s+/g, " ").match(RETAIL_RE);
+  if (retail) {
+    receiverName = clean(retail[1]);
+    note = "Card payment";
+  }
   if (note.length > 160) note = note.slice(0, 160).trim();
 
   return {
@@ -689,5 +749,78 @@ export function parseNotificationText(rawText: string, explicitBank?: string): P
     receiverBank: receiverBank.slice(0, 60),
     date,
     time,
+    direction: detectDirection(sign, flines),
+  };
+}
+
+interface ParsedBlock {
+  p: Core;
+  partial: boolean;
+  index: number;
+}
+
+/** Redact, split a stacked screenshot into receipts, and parse each one. */
+function readReceipts(rawText: string, explicitBank?: string): { blocks: ParsedBlock[]; stacked: boolean } {
+  // Account numbers and balances are dropped before anything is read
+  const text = redactSensitive(String(rawText || "").normalize("NFC").replace(/\r/g, "\n"));
+  const lines = text
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+  const split = splitReceipts(lines);
+  if (split.length < 2) return { blocks: [{ p: parseLines(lines, explicitBank), partial: false, index: 0 }], stacked: false };
+
+  const fallbackBank = explicitBank?.trim() ? undefined : detectSourceBank(lines, lines.map(fold));
+  return {
+    blocks: split.map((b, index) => ({ p: parseLines(b.lines, explicitBank, fallbackBank), partial: b.partial, index })),
+    stacked: true,
+  };
+}
+
+/** Expenses on screen: has an amount, is not money received, and is not cut off beyond use. */
+function expensesOf(blocks: ParsedBlock[]): ParsedBlock[] {
+  return blocks.filter((x) => x.p.amount > 0 && x.p.direction !== "in" && (!x.partial || x.p.date !== null));
+}
+
+export function parseNotificationText(rawText: string, explicitBank?: string): ParsedTransaction {
+  const { blocks, stacked } = readReceipts(rawText, explicitBank);
+  if (!stacked) return { ...blocks[0].p, receipts: 1 };
+
+  const withAmount = blocks.filter((x) => x.p.amount > 0);
+  // This app logs expenses: prefer money that left the account, then a receipt that is fully
+  // on screen, then the top one (lists are usually newest first).
+  const rank = (x: ParsedBlock) => [x.p.direction === "in" ? 1 : 0, x.partial ? 1 : 0, x.index];
+  const best = withAmount.slice().sort((a, b) => {
+    const ra = rank(a);
+    const rb = rank(b);
+    return ra[0] - rb[0] || ra[1] - rb[1] || ra[2] - rb[2];
+  })[0];
+  const chosen = best ?? blocks[0];
+  return { ...chosen.p, receipts: Math.max(1, expensesOf(blocks).length) };
+}
+
+export const MAX_BATCH = 3;
+
+/**
+ * Every expense on the screenshot, top to bottom (at most MAX_BATCH), for the app's
+ * step-by-step popup. `total` is how many were found before the cap.
+ * A single receipt gives one item; a screenshot with no expense gives none.
+ */
+export function parseAllExpenses(
+  rawText: string,
+  explicitBank?: string
+): { expenses: ParsedTransaction[]; total: number } {
+  const { blocks, stacked } = readReceipts(rawText, explicitBank);
+  if (!stacked) {
+    const only = blocks[0].p;
+    return only.amount > 0 && only.direction !== "in"
+      ? { expenses: [{ ...only, receipts: 1 }], total: 1 }
+      : { expenses: [], total: 0 };
+  }
+  const found = expensesOf(blocks);
+  return {
+    expenses: found.slice(0, MAX_BATCH).map((x) => ({ ...x.p, receipts: found.length })),
+    total: found.length,
   };
 }
