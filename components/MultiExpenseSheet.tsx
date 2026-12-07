@@ -108,7 +108,7 @@ export default function MultiExpenseSheet({ items, more, categories, busy, onSav
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="flex h-[88dvh] max-h-[760px] w-full max-w-md flex-col rounded-t-3xl border border-line bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl"
+        className="flex h-[88dvh] max-h-[760px] w-full max-w-md flex-col rounded-t-3xl border border-line bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl"
       >
         {/* HEADER */}
         <div className="mb-3 flex items-center justify-between">
@@ -183,7 +183,7 @@ export default function MultiExpenseSheet({ items, more, categories, busy, onSav
                 type="button"
                 onClick={skip}
                 className={`rounded-2xl border py-3 text-sm font-medium ${
-                  chosen === "" ? "border-ink bg-cream" : "border-line bg-white text-muted"
+                  chosen === "" ? "border-ink bg-cream" : "border-line bg-surface text-muted"
                 }`}
               >
                 Skip this one
@@ -192,7 +192,7 @@ export default function MultiExpenseSheet({ items, more, categories, busy, onSav
                 type="button"
                 disabled={chosen === null}
                 onClick={() => setStep((s) => Math.min(s + 1, n))}
-                className="flex items-center justify-center gap-1 rounded-2xl bg-ink py-3 text-sm font-medium text-white disabled:opacity-40"
+                className="flex items-center justify-center gap-1 rounded-2xl bg-ink py-3 text-sm font-medium text-onInk disabled:opacity-40"
               >
                 {step === n - 1 ? "Review" : "Next"} <ChevronRight className="h-4 w-4" />
               </button>
@@ -214,7 +214,7 @@ export default function MultiExpenseSheet({ items, more, categories, busy, onSav
                       setFromReview(true);
                       setStep(i);
                     }}
-                    className="flex w-full items-center gap-3 rounded-2xl border border-line bg-white px-3.5 py-3 text-left active:scale-[0.99]"
+                    className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-left active:scale-[0.99]"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{who(item)}</p>
@@ -244,7 +244,7 @@ export default function MultiExpenseSheet({ items, more, categories, busy, onSav
                 type="button"
                 disabled={busy || decided < n || saveCount === 0}
                 onClick={() => onSave(picks)}
-                className="w-full rounded-2xl bg-ink py-3.5 text-sm font-medium text-white active:scale-[0.99] disabled:opacity-40"
+                className="w-full rounded-2xl bg-ink py-3.5 text-sm font-medium text-onInk active:scale-[0.99] disabled:opacity-40"
               >
                 {busy ? "Saving..." : saveCount === 0 ? "Nothing to save" : `OK, save ${saveCount} expense${saveCount === 1 ? "" : "s"}`}
               </button>

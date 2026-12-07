@@ -40,7 +40,7 @@ interface Props {
 }
 
 const fieldClass =
-  "w-full rounded-xl border border-[#E6E4DD] bg-cream px-3 py-2.5 text-ink placeholder:text-muted/70 focus:border-ink focus:outline-none";
+  "w-full rounded-xl border border-edge bg-cream px-3 py-2.5 text-ink placeholder:text-muted/70 focus:border-ink focus:outline-none";
 
 function summary(d: Draft): string {
   const when = d.date
@@ -92,7 +92,7 @@ export default function TransactionSheet({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-line bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl"
+        className="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-line bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl"
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold">{title}</h2>
@@ -116,7 +116,7 @@ export default function TransactionSheet({
               placeholder="150000"
               value={draft.amount}
               onChange={(e) => onChange({ amount: e.target.value.replace(/\D/g, "") })}
-              className="w-full rounded-2xl border border-[#E6E4DD] bg-cream px-4 py-3 text-2xl font-bold focus:border-ink focus:outline-none"
+              className="w-full rounded-2xl border border-edge bg-cream px-4 py-3 text-2xl font-bold focus:border-ink focus:outline-none"
               style={{ fontSize: 24 }}
               autoFocus={mode === "new" || (mode === "quick" && amount === 0)}
             />
@@ -134,8 +134,8 @@ export default function TransactionSheet({
                   onClick={() => onChange({ bank: b })}
                   className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
                     draft.bank === b
-                      ? "border-ink bg-ink text-white"
-                      : "border-[#E6E4DD] bg-cream text-ink"
+                      ? "border-ink bg-ink text-onInk"
+                      : "border-edge bg-cream text-ink"
                   }`}
                 >
                   {b}
@@ -253,7 +253,7 @@ export default function TransactionSheet({
                 type="button"
                 disabled={!canSave}
                 onClick={onSaveEdit}
-                className="rounded-2xl bg-ink py-3 text-sm font-medium text-white active:scale-[0.99] disabled:opacity-50"
+                className="rounded-2xl bg-ink py-3 text-sm font-medium text-onInk active:scale-[0.99] disabled:opacity-50"
               >
                 Save changes
               </button>
@@ -261,7 +261,7 @@ export default function TransactionSheet({
                 type="button"
                 disabled={busy}
                 onClick={() => (confirmDelete ? onDelete() : setConfirmDelete(true))}
-                className="flex items-center gap-1.5 rounded-2xl border border-[#E5C1C1] bg-pastelRose px-4 py-3 text-sm font-medium"
+                className="flex items-center gap-1.5 rounded-2xl border border-roseEdge bg-pastelRose px-4 py-3 text-sm font-medium"
               >
                 <Trash2 className="h-4 w-4" />
                 {confirmDelete ? "Confirm" : "Delete"}

@@ -96,3 +96,8 @@ create table if not exists public.banks (
   unique (user_id, name)
 );
 alter table public.banks enable row level security;
+
+-- ---------------------------------------------------------------------------
+-- Dark mode choice, remembered per user (added in v5). Safe to re-run.
+-- ---------------------------------------------------------------------------
+alter table public.users add column if not exists dark_mode boolean not null default false;

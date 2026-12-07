@@ -4,9 +4,46 @@
 
 :root {
   color-scheme: light;
+  --c-cream: 248 247 242;
+  --c-ink: 45 49 66;
+  --c-muted: 138 143 156;
+  --c-line: 236 234 228;
+  --c-surface: 255 255 255;
+  --c-edge: 230 228 221;
+  --c-rose-edge: 229 193 193;
+  --c-on-ink: 255 255 255;
+  --c-sage: 220 232 220;
+  --c-blue: 217 232 243;
+  --c-peach: 249 231 200;
+  --c-lavender: 232 221 240;
+  --c-rose: 245 220 220;
+}
+
+/* Dark theme: switched by the "dark" class on <html> */
+:root.dark {
+  color-scheme: dark;
+  --c-cream: 20 22 30;
+  --c-ink: 232 234 240;
+  --c-muted: 148 153 168;
+  --c-line: 44 48 62;
+  --c-surface: 29 32 44;
+  --c-edge: 58 63 80;
+  --c-rose-edge: 134 88 94;
+  --c-on-ink: 20 22 30;
+  --c-sage: 40 58 48;
+  --c-blue: 38 57 74;
+  --c-peach: 74 62 38;
+  --c-lavender: 58 47 74;
+  --c-rose: 74 46 50;
 }
 
 html,
+body {
+  background: rgb(var(--c-cream));
+  color: rgb(var(--c-ink));
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   background: #f8f7f2;
   color: #2d3142;

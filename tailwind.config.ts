@@ -1,6 +1,7 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
+  darkMode: "class",
   content: [
     "./app/**/*.{ts,tsx}",
     "./components/**/*.{ts,tsx}",
@@ -9,15 +10,19 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        cream: "#F8F7F2",
-        ink: "#2D3142",
-        muted: "#8A8F9C",
-        line: "#ECEAE4",
-        pastelSage: "#DCE8DC",
-        pastelBlue: "#D9E8F3",
-        pastelPeach: "#F9E7C8",
-        pastelLavender: "#E8DDF0",
-        pastelRose: "#F5DCDC",
+        cream: "rgb(var(--c-cream) / <alpha-value>)",
+        ink: "rgb(var(--c-ink) / <alpha-value>)",
+        muted: "rgb(var(--c-muted) / <alpha-value>)",
+        line: "rgb(var(--c-line) / <alpha-value>)",
+        surface: "rgb(var(--c-surface) / <alpha-value>)",
+        edge: "rgb(var(--c-edge) / <alpha-value>)",
+        roseEdge: "rgb(var(--c-rose-edge) / <alpha-value>)",
+        onInk: "rgb(var(--c-on-ink) / <alpha-value>)",
+        pastelSage: "rgb(var(--c-sage) / <alpha-value>)",
+        pastelBlue: "rgb(var(--c-blue) / <alpha-value>)",
+        pastelPeach: "rgb(var(--c-peach) / <alpha-value>)",
+        pastelLavender: "rgb(var(--c-lavender) / <alpha-value>)",
+        pastelRose: "rgb(var(--c-rose) / <alpha-value>)",
       },
       fontFamily: {
         sans: [

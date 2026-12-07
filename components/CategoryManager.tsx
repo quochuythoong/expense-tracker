@@ -21,7 +21,7 @@ interface Editing {
 type DeleteStage = "idle" | "confirm" | "move";
 
 const fieldClass =
-  "w-full rounded-xl border border-[#E6E4DD] bg-cream px-3 py-2.5 text-ink focus:border-ink focus:outline-none";
+  "w-full rounded-xl border border-edge bg-cream px-3 py-2.5 text-ink focus:border-ink focus:outline-none";
 
 export default function CategoryManager({ categories, api, onChanged, onClose }: Props) {
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -114,7 +114,7 @@ export default function CategoryManager({ categories, api, onChanged, onClose }:
         role="dialog"
         aria-modal="true"
         aria-label="Categories"
-        className="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-line bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl"
+        className="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-line bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl"
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold">{editing ? (editing.id ? "Edit category" : "New category") : "Categories"}</h2>
@@ -134,7 +134,7 @@ export default function CategoryManager({ categories, api, onChanged, onClose }:
                     key={c.id}
                     type="button"
                     onClick={() => open({ id: c.id, name: c.name, color: c.color })}
-                    className="flex w-full items-center gap-3 rounded-2xl border border-line bg-white px-3.5 py-3 text-left active:scale-[0.99]"
+                    className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 text-left active:scale-[0.99]"
                   >
                     <span className={`h-4 w-4 shrink-0 rounded-full border ${st.bg} ${st.border}`} />
                     <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
@@ -146,7 +146,7 @@ export default function CategoryManager({ categories, api, onChanged, onClose }:
             <button
               type="button"
               onClick={() => open({ name: "", color: PALETTE[categories.length % PALETTE.length].key })}
-              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-2xl bg-ink py-3 text-sm font-medium text-white active:scale-[0.99]"
+              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-2xl bg-ink py-3 text-sm font-medium text-onInk active:scale-[0.99]"
             >
               <Plus className="h-4 w-4" /> Add category
             </button>
@@ -189,7 +189,7 @@ export default function CategoryManager({ categories, api, onChanged, onClose }:
             </div>
 
             {stage === "move" && (
-              <div className="rounded-2xl border border-[#E5C1C1] bg-pastelRose/60 p-3">
+              <div className="rounded-2xl border border-roseEdge bg-pastelRose/60 p-3">
                 <p className="mb-2 text-xs">
                   This category has {moveCount} transaction{moveCount === 1 ? "" : "s"}. Move them to:
                 </p>
@@ -210,7 +210,7 @@ export default function CategoryManager({ categories, api, onChanged, onClose }:
                 type="button"
                 disabled={busy || !editing.name.trim()}
                 onClick={save}
-                className="rounded-2xl bg-ink py-3 text-sm font-medium text-white active:scale-[0.99] disabled:opacity-50"
+                className="rounded-2xl bg-ink py-3 text-sm font-medium text-onInk active:scale-[0.99] disabled:opacity-50"
               >
                 {editing.id ? "Save" : "Add"}
               </button>
@@ -219,7 +219,7 @@ export default function CategoryManager({ categories, api, onChanged, onClose }:
                   type="button"
                   disabled={busy || categories.length <= 1}
                   onClick={remove}
-                  className="flex items-center gap-1.5 rounded-2xl border border-[#E5C1C1] bg-pastelRose px-4 py-3 text-sm font-medium disabled:opacity-50"
+                  className="flex items-center gap-1.5 rounded-2xl border border-roseEdge bg-pastelRose px-4 py-3 text-sm font-medium disabled:opacity-50"
                 >
                   <Trash2 className="h-4 w-4" />
                   {stage === "idle" ? "Delete" : stage === "confirm" ? "Confirm" : "Move & delete"}

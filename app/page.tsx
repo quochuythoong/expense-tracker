@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Landmark, LogOut, Plus, RefreshCw, Tags } from "lucide-react";
+import { ChevronLeft, ChevronRight, Landmark, LogOut, Moon, Plus, RefreshCw, Tags } from "lucide-react";
 import AuthScreen from "@/components/AuthScreen";
+import { applyTheme } from "@/lib/theme";
 import BankManager from "@/components/BankManager";
 import CategoryManager from "@/components/CategoryManager";
 import MultiExpenseSheet, { BatchItem, Pick } from "@/components/MultiExpenseSheet";
@@ -136,6 +137,7 @@ function monthLabel(fromDate: string, toDate: string): string | null {
 
 export default function ExpenseApp() {
   const [user, setUser] = useState<string | null>(null);
+  const [dark, setDark] = useState(false);
   const [checking, setChecking] = useState(true);
   const isUnlocked = user !== null;
 
@@ -215,6 +217,39 @@ export default function ExpenseApp() {
       .catch(() => {})
       .finally(() => setChecking(false));
   }, []);
+
+  // Theme: the device copy (applied before paint) is shown first; the account's saved choice replaces it after login
+  useEffect(() => {
+    setDark(document.documentElement.classList.contains("dark"));
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    fetch("/api/settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled || typeof d?.darkMode !== "boolean") return;
+        setDark(d.darkMode);
+        applyTheme(d.darkMode);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const toggleDark = async () => {
+    const next = !dark;
+    setDark(next);
+    applyTheme(next);
+    try {
+      const res = await api("/api/settings", { method: "PATCH", body: JSON.stringify({ darkMode: next }) });
+      if (!res.ok) throw new Error("save failed");
+    } catch {
+      showToast("Theme changed on this phone but could not be saved to your account");
+    }
+  };
 
   const fetchTransactions = useCallback(async () => {
     if (!user) return;
@@ -513,32 +548,42 @@ export default function ExpenseApp() {
           <h1 className="text-xl font-semibold tracking-tight">Expenses</h1>
           <p className="text-xs text-muted">{user} · monthly review</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={toggleDark}
+            aria-label="Dark mode"
+            aria-pressed={dark}
+            className={`rounded-full border border-line p-2.5 transition ${
+              dark ? "bg-ink text-onInk" : "bg-surface text-ink hover:bg-pastelLavender/60"
+            }`}
+          >
+            <Moon className={`h-4 w-4 ${dark ? "fill-current" : ""}`} />
+          </button>
           <button
             onClick={() => setIsCategoriesOpen(true)}
             aria-label="Manage categories"
-            className="rounded-full border border-line bg-white p-2.5 text-ink transition hover:bg-pastelSage/40"
+            className="rounded-full border border-line bg-surface p-2.5 text-ink transition hover:bg-pastelSage/40"
           >
             <Tags className="h-4 w-4" />
           </button>
           <button
             onClick={() => setIsBanksOpen(true)}
             aria-label="Manage banks"
-            className="rounded-full border border-line bg-white p-2.5 text-ink transition hover:bg-pastelBlue/40"
+            className="rounded-full border border-line bg-surface p-2.5 text-ink transition hover:bg-pastelBlue/40"
           >
             <Landmark className="h-4 w-4" />
           </button>
           <button
             onClick={fetchTransactions}
             aria-label="Refresh"
-            className="rounded-full border border-line bg-white p-2.5 text-ink transition hover:bg-pastelSage/40"
+            className="rounded-full border border-line bg-surface p-2.5 text-ink transition hover:bg-pastelSage/40"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </button>
           <button
             onClick={logout}
             aria-label="Log out"
-            className="rounded-full border border-line bg-white p-2.5 text-muted"
+            className="rounded-full border border-line bg-surface p-2.5 text-muted"
           >
             <LogOut className="h-4 w-4" />
           </button>
@@ -546,7 +591,7 @@ export default function ExpenseApp() {
       </header>
 
       {/* MONTH NAVIGATOR */}
-      <div className="mb-4 rounded-2xl border border-line bg-white p-3">
+      <div className="mb-4 rounded-2xl border border-line bg-surface p-3">
         <div className="flex items-center justify-between">
           <button
             aria-label="Previous month"
@@ -587,7 +632,7 @@ export default function ExpenseApp() {
                 type="date"
                 value={fromDate}
                 onChange={(e) => e.target.value && setFromDate(e.target.value)}
-                className="mt-1 w-full min-w-0 appearance-none rounded-xl border border-[#E6E4DD] bg-cream px-2.5 py-2 text-center text-ink"
+                className="mt-1 w-full min-w-0 appearance-none rounded-xl border border-edge bg-cream px-2.5 py-2 text-center text-ink"
               />
             </label>
             <label className="min-w-0 text-[10px] text-muted">
@@ -596,7 +641,7 @@ export default function ExpenseApp() {
                 type="date"
                 value={toDate}
                 onChange={(e) => e.target.value && setToDate(e.target.value)}
-                className="mt-1 w-full min-w-0 appearance-none rounded-xl border border-[#E6E4DD] bg-cream px-2.5 py-2 text-center text-ink"
+                className="mt-1 w-full min-w-0 appearance-none rounded-xl border border-edge bg-cream px-2.5 py-2 text-center text-ink"
               />
             </label>
           </div>
@@ -604,7 +649,7 @@ export default function ExpenseApp() {
       </div>
 
       {/* TOTAL + PER-CATEGORY BREAKDOWN */}
-      <div className="mb-4 rounded-3xl border border-line bg-white p-5 shadow-[0_2px_8px_rgba(0,0,0,0.02)]">
+      <div className="mb-4 rounded-3xl border border-line bg-surface p-5 shadow-[0_2px_8px_rgba(0,0,0,0.02)]">
         <div className="flex items-end justify-between">
           <div>
             <p className="mb-1 text-xs text-muted">
@@ -670,7 +715,7 @@ export default function ExpenseApp() {
       {loading && transactions.length === 0 ? (
         <p className="py-10 text-center text-xs text-muted">Loading...</p>
       ) : filtered.length === 0 ? (
-        <div className="rounded-3xl border border-line bg-white py-12 text-center">
+        <div className="rounded-3xl border border-line bg-surface py-12 text-center">
           <p className="text-sm text-muted">No transactions in this range</p>
         </div>
       ) : (
@@ -695,7 +740,7 @@ export default function ExpenseApp() {
                       key={tx.id}
                       type="button"
                       onClick={() => openEdit(tx)}
-                      className="flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-white p-3.5 text-left transition active:scale-[0.99]"
+                      className="flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-3.5 text-left transition active:scale-[0.99]"
                     >
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{title}</p>
@@ -733,7 +778,7 @@ export default function ExpenseApp() {
       <button
         onClick={openNew}
         aria-label="Add expense"
-        className="fixed right-5 flex h-14 w-14 items-center justify-center rounded-full bg-ink text-white shadow-lg transition active:scale-95"
+        className="fixed right-5 flex h-14 w-14 items-center justify-center rounded-full bg-ink text-onInk shadow-lg transition active:scale-95"
         style={{ bottom: "max(1.5rem, env(safe-area-inset-bottom))" }}
       >
         <Plus className="h-6 w-6" />
@@ -797,7 +842,7 @@ export default function ExpenseApp() {
       {/* CLEAR DATABASE */}
       {isClearOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-xs rounded-3xl border border-line bg-white p-6 text-center">
+          <div className="w-full max-w-xs rounded-3xl border border-line bg-surface p-6 text-center">
             <h3 className="mb-2 text-base font-semibold">Delete all data?</h3>
             <p className="mb-5 text-xs text-muted">
               This permanently deletes every recorded transaction, in every month.
@@ -808,7 +853,7 @@ export default function ExpenseApp() {
               </button>
               <button
                 onClick={clearDatabase}
-                className="rounded-xl border border-[#E5C1C1] bg-pastelRose py-2.5 text-xs font-semibold"
+                className="rounded-xl border border-roseEdge bg-pastelRose py-2.5 text-xs font-semibold"
               >
                 Delete all
               </button>
@@ -823,7 +868,7 @@ export default function ExpenseApp() {
           className="pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4"
           style={{ bottom: "max(6rem, env(safe-area-inset-bottom))" }}
         >
-          <div className="rounded-full bg-ink px-4 py-2 text-xs font-medium text-white shadow-lg">{toast}</div>
+          <div className="rounded-full bg-ink px-4 py-2 text-xs font-medium text-onInk shadow-lg">{toast}</div>
         </div>
       )}
     </div>

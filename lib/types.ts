@@ -28,14 +28,14 @@ export interface PaletteColor {
 }
 
 export const PALETTE: PaletteColor[] = [
-  { key: "sage", bg: "bg-pastelSage", border: "border-[#B8CEB8]", bar: "bg-[#B8CEB8]" },
-  { key: "blue", bg: "bg-pastelBlue", border: "border-[#B5D0E4]", bar: "bg-[#B5D0E4]" },
-  { key: "peach", bg: "bg-pastelPeach", border: "border-[#E6C88A]", bar: "bg-[#E6C88A]" },
-  { key: "lavender", bg: "bg-pastelLavender", border: "border-[#CEB5DA]", bar: "bg-[#CEB5DA]" },
-  { key: "rose", bg: "bg-pastelRose", border: "border-[#E5C1C1]", bar: "bg-[#E5C1C1]" },
-  { key: "mint", bg: "bg-[#D8EEE6]", border: "border-[#B5DCCD]", bar: "bg-[#B5DCCD]" },
-  { key: "butter", bg: "bg-[#F6EFC6]", border: "border-[#E2D58F]", bar: "bg-[#E2D58F]" },
-  { key: "stone", bg: "bg-[#E9E6DF]", border: "border-[#CFCABF]", bar: "bg-[#CFCABF]" },
+  { key: "sage", bg: "bg-pastelSage", border: "border-[#B8CEB8] dark:border-[#4C6A55]", bar: "bg-[#B8CEB8]" },
+  { key: "blue", bg: "bg-pastelBlue", border: "border-[#B5D0E4] dark:border-[#4A6A85]", bar: "bg-[#B5D0E4]" },
+  { key: "peach", bg: "bg-pastelPeach", border: "border-[#E6C88A] dark:border-[#8A7440]", bar: "bg-[#E6C88A]" },
+  { key: "lavender", bg: "bg-pastelLavender", border: "border-[#CEB5DA] dark:border-[#6E5A86]", bar: "bg-[#CEB5DA]" },
+  { key: "rose", bg: "bg-pastelRose", border: "border-[#E5C1C1] dark:border-[#86585E]", bar: "bg-[#E5C1C1]" },
+  { key: "mint", bg: "bg-[#D8EEE6] dark:bg-[#233F38]", border: "border-[#B5DCCD] dark:border-[#3F7A66]", bar: "bg-[#B5DCCD]" },
+  { key: "butter", bg: "bg-[#F6EFC6] dark:bg-[#4A4526]", border: "border-[#E2D58F] dark:border-[#8A8240]", bar: "bg-[#E2D58F]" },
+  { key: "stone", bg: "bg-[#E9E6DF] dark:bg-[#33353D]", border: "border-[#CFCABF] dark:border-[#5A5D68]", bar: "bg-[#CFCABF]" },
 ];
 
 export const PALETTE_KEYS = PALETTE.map((p) => p.key);

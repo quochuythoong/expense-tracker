@@ -42,7 +42,7 @@ export default function AuthScreen({ hasPending, onAuthed }: Props) {
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-cream p-6">
-      <div className="w-full max-w-xs rounded-3xl border border-line bg-white p-8 shadow-sm">
+      <div className="w-full max-w-xs rounded-3xl border border-line bg-surface p-8 shadow-sm">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-pastelSage">
           <Lock className="h-5 w-5 text-ink" />
         </div>
@@ -88,7 +88,7 @@ export default function AuthScreen({ hasPending, onAuthed }: Props) {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-2xl bg-ink py-3 text-sm font-medium text-white transition active:scale-[0.99] disabled:opacity-60"
+            className="w-full rounded-2xl bg-ink py-3 text-sm font-medium text-onInk transition active:scale-[0.99] disabled:opacity-60"
           >
             {mode === "login" ? "Log in" : "Create account"}
           </button>
